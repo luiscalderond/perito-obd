@@ -275,8 +275,15 @@
     this.device = device;
     this.log("Adaptador elegido: " + (device.name || "sin nombre"));
     var server = await device.gatt.connect();
-    var services = await server.getPrimaryServices();
     var writeChar = null, notifyChar = null;
+    // OBDLink CX y la mayoría de adaptadores BLE: servicio FFF0, notificación FFF1, escritura FFF2.
+    try {
+      var fff0 = await server.getPrimaryService(0xfff0);
+      notifyChar = await fff0.getCharacteristic(0xfff1);
+      writeChar = await fff0.getCharacteristic(0xfff2);
+      this.log("Servicio FFF0 (OBDLink CX / genérico)");
+    } catch (e) { writeChar = null; notifyChar = null; }
+    var services = writeChar ? [] : await server.getPrimaryServices();
     for (var s = 0; s < services.length; s++) {
       var chars = await services[s].getCharacteristics();
       for (var c = 0; c < chars.length; c++) {
@@ -314,9 +321,10 @@
         for (var i = 0; i < data.length; i += 20) {
           (function (chunk) {
             writes = writes.then(function () {
-              return self.writeChar.properties.writeWithoutResponse
-                ? self.writeChar.writeValueWithoutResponse(chunk)
-                : self.writeChar.writeValue(chunk);
+              // Con respuesta cuando el adaptador lo permite (el OBDLink CX lo exige entre escrituras).
+              return self.writeChar.properties.write
+                ? self.writeChar.writeValueWithResponse(chunk)
+                : self.writeChar.writeValueWithoutResponse(chunk);
             });
           })(data.slice(i, i + 20));
         }
